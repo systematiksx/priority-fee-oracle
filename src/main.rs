@@ -31,8 +31,14 @@ async fn main() -> anyhow::Result<()> {
     println!("max = {}", v.last().unwrap());
 
     // the min fee per slot is basically always 0, need actual txs
-    let slot = rpc(&client, &url, "getSlot", json!([])).await?.as_u64().unwrap();
-    let block = rpc(&client, &url, "getBlock", json!([slot, {"encoding": "json", "transactionDetails": "full", "rewards": false}])).await?;
+    let slot = rpc(&client, &url, "getSlot", json!([{"commitment": "confirmed"}])).await?.as_u64().unwrap();
+    let block = rpc(
+        &client,
+        &url,
+        "getBlock",
+        json!([slot, {"encoding": "json", "transactionDetails": "full", "rewards": false, "commitment": "confirmed", "maxSupportedTransactionVersion": 0}]),
+    )
+    .await?;
     let txs = block["transactions"].as_array().unwrap();
     println!("slot {} txs {}", slot, txs.len());
 
