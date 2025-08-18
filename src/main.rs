@@ -2,6 +2,7 @@ use serde_json::{json, Value};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    dotenvy::dotenv().ok();
     let url = std::env::var("RPC_URL").unwrap_or("https://api.mainnet-beta.solana.com".to_string());
     let client = reqwest::Client::new();
 
@@ -14,8 +15,13 @@ async fn main() -> anyhow::Result<()> {
         .await?;
 
     let fees = res["result"].as_array().unwrap();
-    for f in fees {
-        println!("{} {}", f["slot"], f["prioritizationFee"]);
+    let mut v: Vec<u64> = fees.iter().map(|f| f["prioritizationFee"].as_u64().unwrap()).collect();
+    v.sort();
+    dbg!(v.len());
+
+    for p in [0.5, 0.75, 0.9] {
+        println!("p{} = {}", (p * 100.0) as u32, v[(v.len() as f64 * p) as usize]);
     }
+    println!("max = {}", v.last().unwrap());
     Ok(())
 }
