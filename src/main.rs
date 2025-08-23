@@ -1,5 +1,7 @@
 use serde_json::{json, Value};
 
+mod compute_budget;
+
 async fn rpc(client: &reqwest::Client, url: &str, method: &str, params: Value) -> anyhow::Result<Value> {
     let res: Value = client
         .post(url)
@@ -41,6 +43,23 @@ async fn main() -> anyhow::Result<()> {
     .await?;
     let txs = block["transactions"].as_array().unwrap();
     println!("slot {} txs {}", slot, txs.len());
+
+    let mut with_price = 0;
+    for tx in txs {
+        let msg = &tx["transaction"]["message"];
+        let keys = msg["accountKeys"].as_array().unwrap();
+        for ix in msg["instructions"].as_array().unwrap() {
+            let program = keys[ix["programIdIndex"].as_u64().unwrap() as usize].as_str().unwrap();
+            if program != compute_budget::PROGRAM_ID {
+                continue;
+            }
+            if let Some(compute_budget::Ix::SetComputeUnitPrice(p)) = compute_budget::decode(ix["data"].as_str().unwrap()) {
+                println!("  {} uL/cu", p);
+                with_price += 1;
+            }
+        }
+    }
+    println!("{}/{} txs set a cu price", with_price, txs.len());
 
     Ok(())
 }
