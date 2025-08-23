@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use serde_json::{json, Value};
 
 mod compute_budget;
@@ -49,6 +51,29 @@ fn tx_fee(tx: &Value) -> Option<(u64, u32)> {
     Some((price, limit))
 }
 
+// static keys: [signed writable | signed ro | unsigned writable | unsigned ro], then
+// v0 lookup table addresses (writable ones first, those come in meta.loadedAddresses)
+fn writable_keys(tx: &Value) -> Vec<String> {
+    let msg = &tx["transaction"]["message"];
+    let h = &msg["header"];
+    let n_sig = h["numRequiredSignatures"].as_u64().unwrap_or(0) as usize;
+    let ro_signed = h["numReadonlySignedAccounts"].as_u64().unwrap_or(0) as usize;
+    let ro_unsigned = h["numReadonlyUnsignedAccounts"].as_u64().unwrap_or(0) as usize;
+    let keys = msg["accountKeys"].as_array().unwrap();
+
+    let mut out = vec![];
+    for (i, k) in keys.iter().enumerate() {
+        let writable = if i < n_sig { i < n_sig - ro_signed } else { i < keys.len() - ro_unsigned };
+        if writable {
+            out.push(k.as_str().unwrap().to_string());
+        }
+    }
+    if let Some(loaded) = tx["meta"]["loadedAddresses"]["writable"].as_array() {
+        out.extend(loaded.iter().filter_map(|k| k.as_str()).map(String::from));
+    }
+    out
+}
+
 fn pct(v: &[u64], p: f64) -> u64 {
     v[(v.len() as f64 * p) as usize]
 }
@@ -78,12 +103,14 @@ async fn main() -> anyhow::Result<()> {
 
     let mut prices = vec![];
     let mut votes = 0;
+    let mut per_account: HashMap<String, Vec<u64>> = HashMap::new();
     for tx in txs {
         match tx_fee(tx) {
-            Some((price, limit)) => {
-                let lamports = (price as u128 * limit as u128).div_ceil(1_000_000);
-                dbg!(price, limit, lamports, tx["meta"]["fee"].as_u64());
+            Some((price, _limit)) => {
                 prices.push(price);
+                for k in writable_keys(tx) {
+                    per_account.entry(k).or_default().push(price);
+                }
             }
             None => votes += 1,
         }
@@ -91,6 +118,14 @@ async fn main() -> anyhow::Result<()> {
     prices.sort();
     println!("slot {} txs {} votes {}", slot, txs.len(), votes);
     println!("block p50={} p75={} p90={} max={}", pct(&prices, 0.5), pct(&prices, 0.75), pct(&prices, 0.9), prices.last().unwrap());
+
+    // hottest writable accounts in this block
+    let mut hot: Vec<_> = per_account.into_iter().collect();
+    hot.sort_by_key(|(_, v)| std::cmp::Reverse(v.len()));
+    for (k, mut v) in hot.into_iter().take(10) {
+        v.sort();
+        println!("  {:44} txs={:4} p75={}", k, v.len(), pct(&v, 0.75));
+    }
 
     Ok(())
 }
