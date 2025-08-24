@@ -1,4 +1,9 @@
+use crate::rpc::BlockTx;
+
 pub const PROGRAM_ID: &str = "ComputeBudget111111111111111111111111111111";
+const VOTE_PROGRAM: &str = "Vote111111111111111111111111111111111111111";
+const DEFAULT_IX_CU: u32 = 200_000;
+const MAX_CU: u32 = 1_400_000;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Ix {
@@ -21,4 +26,42 @@ pub fn decode(data: &str) -> Option<Ix> {
         4 => u32_at().map(Ix::SetLoadedAccountsDataSizeLimit),
         _ => None,
     }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct TxFee {
+    pub cu_price: u64,
+    pub cu_limit: u32,
+}
+
+impl TxFee {
+    pub fn priority_lamports(&self) -> u64 {
+        (self.cu_price as u128 * self.cu_limit as u128).div_ceil(1_000_000) as u64
+    }
+}
+
+// None for vote txs
+pub fn tx_fee(tx: &BlockTx) -> Option<TxFee> {
+    let msg = &tx.transaction.message;
+    let mut price = 0;
+    let mut limit = None;
+    let mut other_ixs = 0;
+    for ix in &msg.instructions {
+        let program = msg.account_keys.get(ix.program_id_index)?.as_str();
+        if program == VOTE_PROGRAM {
+            return None;
+        }
+        if program != PROGRAM_ID {
+            other_ixs += 1;
+            continue;
+        }
+        match decode(&ix.data) {
+            Some(Ix::SetComputeUnitPrice(p)) => price = p,
+            Some(Ix::SetComputeUnitLimit(l)) => limit = Some(l),
+            _ => {}
+        }
+    }
+    // no explicit limit -> runtime gives 200k per ix
+    let cu_limit = limit.unwrap_or((other_ixs * DEFAULT_IX_CU).min(MAX_CU));
+    Some(TxFee { cu_price: price, cu_limit })
 }

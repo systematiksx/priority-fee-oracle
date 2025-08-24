@@ -1,0 +1,171 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use serde::de::DeserializeOwned;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+#[derive(Debug, thiserror::Error)]
+pub enum RpcError {
+    #[error("http: {0}")]
+    Http(#[from] reqwest::Error),
+    #[error("rpc {code}: {message}")]
+    Rpc { code: i64, message: String },
+}
+
+impl RpcError {
+    // -32007 slot skipped, -32009 missing in long-term storage
+    pub fn is_skipped(&self) -> bool {
+        matches!(self, RpcError::Rpc { code: -32007 | -32009, .. })
+    }
+}
+
+#[derive(Deserialize)]
+struct Response<T> {
+    result: Option<T>,
+    error: Option<ErrorObj>,
+}
+
+#[derive(Deserialize)]
+struct ErrorObj {
+    code: i64,
+    message: String,
+}
+
+#[derive(Clone)]
+pub struct RpcClient {
+    http: reqwest::Client,
+    url: String,
+    id: Arc<AtomicU64>,
+}
+
+impl RpcClient {
+    pub fn new(url: &str) -> Self {
+        Self { http: reqwest::Client::new(), url: url.to_string(), id: Arc::new(AtomicU64::new(1)) }
+    }
+
+    pub async fn call<T: DeserializeOwned>(&self, method: &str, params: Value) -> Result<T, RpcError> {
+        let id = self.id.fetch_add(1, Ordering::Relaxed);
+        let body = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        let res: Response<T> = self.http.post(&self.url).json(&body).send().await?.json().await?;
+        if let Some(e) = res.error {
+            return Err(RpcError::Rpc { code: e.code, message: e.message });
+        }
+        res.result.ok_or(RpcError::Rpc { code: 0, message: "null result".into() })
+    }
+
+    pub async fn get_slot(&self) -> Result<u64, RpcError> {
+        self.call("getSlot", json!([{"commitment": "confirmed"}])).await
+    }
+
+    pub async fn recent_fees(&self, accounts: &[String]) -> Result<Vec<PrioFee>, RpcError> {
+        self.call("getRecentPrioritizationFees", json!([accounts])).await
+    }
+
+    pub async fn get_block(&self, slot: u64) -> Result<Block, RpcError> {
+        let cfg = json!({
+            "encoding": "json",
+            "transactionDetails": "full",
+            "rewards": false,
+            "commitment": "confirmed",
+            "maxSupportedTransactionVersion": 0,
+        });
+        self.call("getBlock", json!([slot, cfg])).await
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrioFee {
+    pub slot: u64,
+    pub prioritization_fee: u64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Block {
+    pub parent_slot: u64,
+    pub block_time: Option<i64>,
+    pub transactions: Vec<BlockTx>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct BlockTx {
+    pub transaction: Tx,
+    pub meta: Option<Meta>,
+    #[serde(default)]
+    pub version: Option<Value>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Tx {
+    pub signatures: Vec<String>,
+    pub message: Message,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Message {
+    pub header: Header,
+    pub account_keys: Vec<String>,
+    pub instructions: Vec<Instruction>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Header {
+    pub num_required_signatures: usize,
+    pub num_readonly_signed_accounts: usize,
+    pub num_readonly_unsigned_accounts: usize,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Instruction {
+    pub program_id_index: usize,
+    #[serde(default)]
+    pub accounts: Vec<usize>,
+    pub data: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Meta {
+    pub err: Option<Value>,
+    pub fee: u64,
+    pub loaded_addresses: Option<LoadedAddresses>,
+    pub compute_units_consumed: Option<u64>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct LoadedAddresses {
+    pub writable: Vec<String>,
+    pub readonly: Vec<String>,
+}
+
+impl BlockTx {
+    // static keys: [signed writable | signed ro | unsigned writable | unsigned ro], then
+    // v0 lookup table addresses (writable ones first)
+    pub fn writable_keys(&self) -> Vec<&str> {
+        let msg = &self.transaction.message;
+        let h = &msg.header;
+        let n = msg.account_keys.len();
+        let mut out: Vec<&str> = msg
+            .account_keys
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| {
+                if *i < h.num_required_signatures {
+                    *i < h.num_required_signatures - h.num_readonly_signed_accounts
+                } else {
+                    *i < n - h.num_readonly_unsigned_accounts
+                }
+            })
+            .map(|(_, k)| k.as_str())
+            .collect();
+        if let Some(la) = self.meta.as_ref().and_then(|m| m.loaded_addresses.as_ref()) {
+            out.extend(la.writable.iter().map(|k| k.as_str()));
+        }
+        out
+    }
+}

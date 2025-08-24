@@ -596,7 +596,9 @@ dependencies = [
  "bs58",
  "dotenvy",
  "reqwest",
+ "serde",
  "serde_json",
+ "thiserror",
  "tokio",
 ]
 
