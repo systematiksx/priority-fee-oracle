@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use crate::compute_budget;
 use crate::rpc::{Block, RpcClient};
+use crate::store::Store;
 
 // ~4s worth of slots. free tier can't eat every block
 const SAMPLE_EVERY: u64 = 10;
@@ -11,7 +12,7 @@ pub fn pct(v: &[u64], p: f64) -> u64 {
     v[(v.len() as f64 * p) as usize]
 }
 
-pub async fn run(rpc: RpcClient) {
+pub async fn run(rpc: RpcClient, store: Store) {
     // TODO: slotSubscribe over ws instead of polling getSlot?
     // let (mut ws, _) = tokio_tungstenite::connect_async(&ws_url).await?;
     // ws.send(json!({"jsonrpc": "2.0", "id": 1, "method": "slotSubscribe"}).to_string().into()).await?;
@@ -35,7 +36,9 @@ pub async fn run(rpc: RpcClient) {
         for slot in (tip - 2..=tip).rev() {
             match rpc.get_block(slot).await {
                 Ok(block) => {
-                    process(slot, &block);
+                    if let Err(e) = process(&store, slot, &block).await {
+                        eprintln!("redis: {e}");
+                    }
                     last = Some(slot);
                     break;
                 }
@@ -49,19 +52,24 @@ pub async fn run(rpc: RpcClient) {
     }
 }
 
-fn process(slot: u64, block: &Block) {
-    let mut prices: Vec<u64> = block.transactions.iter().filter_map(compute_budget::tx_fee).map(|f| f.cu_price).collect();
+async fn process(store: &Store, slot: u64, block: &Block) -> redis::RedisResult<()> {
+    let prices: Vec<u64> = block.transactions.iter().filter_map(compute_budget::tx_fee).map(|f| f.cu_price).collect();
     if prices.is_empty() {
-        return;
+        return Ok(());
     }
-    prices.sort();
+    store.push_samples("global", slot, &prices).await?;
+
+    let mut window = store.samples("global").await?;
+    window.sort();
     println!(
-        "slot {} txs {} p50={} p75={} p90={} max={}",
+        "slot {} txs {} window {} p50={} p75={} p90={} max={}",
         slot,
         prices.len(),
-        pct(&prices, 0.5),
-        pct(&prices, 0.75),
-        pct(&prices, 0.9),
-        prices.last().unwrap()
+        window.len(),
+        pct(&window, 0.5),
+        pct(&window, 0.75),
+        pct(&window, 0.9),
+        window.last().unwrap()
     );
+    Ok(())
 }
