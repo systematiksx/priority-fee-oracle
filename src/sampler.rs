@@ -58,18 +58,6 @@ async fn process(store: &Store, slot: u64, block: &Block) -> redis::RedisResult<
         return Ok(());
     }
     store.push_samples("global", slot, &prices).await?;
-
-    let mut window = store.samples("global").await?;
-    window.sort();
-    println!(
-        "slot {} txs {} window {} p50={} p75={} p90={} max={}",
-        slot,
-        prices.len(),
-        window.len(),
-        pct(&window, 0.5),
-        pct(&window, 0.75),
-        pct(&window, 0.9),
-        window.last().unwrap()
-    );
+    println!("slot {} +{} samples", slot, prices.len());
     Ok(())
 }
