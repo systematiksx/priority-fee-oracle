@@ -8,10 +8,6 @@ use crate::store::Store;
 const SAMPLE_EVERY: u64 = 10;
 const POLL: Duration = Duration::from_secs(2);
 
-pub fn pct(v: &[u64], p: f64) -> u64 {
-    v[(v.len() as f64 * p) as usize]
-}
-
 pub async fn run(rpc: RpcClient, store: Store) {
     // TODO: slotSubscribe over ws instead of polling getSlot?
     // let (mut ws, _) = tokio_tungstenite::connect_async(&ws_url).await?;

@@ -2,9 +2,9 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Json, Router};
-use serde_json::{json, Value};
+use serde::Serialize;
 
-use crate::sampler::pct;
+use crate::stats::{self, Summary};
 use crate::store::Store;
 
 #[derive(Clone)]
@@ -20,17 +20,18 @@ async fn health() -> &'static str {
     "ok"
 }
 
-async fn fees(State(st): State<AppState>) -> Result<Json<Value>, (StatusCode, String)> {
-    let mut v = st.store.samples("global").await.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    if v.is_empty() {
+#[derive(Serialize)]
+struct FeesResponse {
+    set: String,
+    unit: &'static str,
+    #[serde(flatten)]
+    fees: Summary,
+}
+
+async fn fees(State(st): State<AppState>) -> Result<Json<FeesResponse>, (StatusCode, String)> {
+    let v = st.store.samples("global").await.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let Some(fees) = stats::summarize(v) else {
         return Err((StatusCode::SERVICE_UNAVAILABLE, "no samples yet".into()));
-    }
-    v.sort();
-    Ok(Json(json!({
-        "p50": pct(&v, 0.5),
-        "p75": pct(&v, 0.75),
-        "p90": pct(&v, 0.9),
-        "max": v.last(),
-        "samples": v.len(),
-    })))
+    };
+    Ok(Json(FeesResponse { set: "global".into(), unit: "microlamports_per_cu", fees }))
 }
