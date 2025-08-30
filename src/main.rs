@@ -2,6 +2,7 @@ mod api;
 mod compute_budget;
 mod rpc;
 mod sampler;
+mod sets;
 mod stats;
 mod store;
 
