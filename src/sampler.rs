@@ -1,14 +1,19 @@
+use std::collections::HashMap;
 use std::time::Duration;
 
 use crate::compute_budget;
 use crate::rpc::{Block, RpcClient};
+use crate::sets::GLOBAL;
 use crate::store::Store;
 
 // ~4s worth of slots. free tier can't eat every block
 const SAMPLE_EVERY: u64 = 10;
 const POLL: Duration = Duration::from_secs(2);
+const RECENT_FEES_EVERY: Duration = Duration::from_secs(10);
 
 pub async fn run(rpc: RpcClient, store: Store) {
+    tokio::spawn(poll_recent_fees(rpc.clone(), store.clone()));
+
     // TODO: slotSubscribe over ws instead of polling getSlot?
     // let (mut ws, _) = tokio_tungstenite::connect_async(&ws_url).await?;
     // ws.send(json!({"jsonrpc": "2.0", "id": 1, "method": "slotSubscribe"}).to_string().into()).await?;
@@ -48,12 +53,49 @@ pub async fn run(rpc: RpcClient, store: Store) {
     }
 }
 
-async fn process(store: &Store, slot: u64, block: &Block) -> redis::RedisResult<()> {
-    let prices: Vec<u64> = block.transactions.iter().filter_map(compute_budget::tx_fee).map(|f| f.cu_price).collect();
-    if prices.is_empty() {
-        return Ok(());
+// one call per set every 10s. fine while there are a handful of sets
+async fn poll_recent_fees(rpc: RpcClient, store: Store) {
+    let mut tick = tokio::time::interval(RECENT_FEES_EVERY);
+    loop {
+        tick.tick().await;
+        let mut sets = store.tracked_sets().await.unwrap_or_default();
+        sets.insert(GLOBAL.to_string(), vec![]);
+        for (id, accounts) in sets {
+            match rpc.recent_fees(&accounts).await {
+                Ok(fees) => {
+                    if let Err(e) = store.push_recent_fees(&id, &fees).await {
+                        eprintln!("redis: {e}");
+                    }
+                }
+                Err(e) => eprintln!("getRecentPrioritizationFees {id}: {e}"),
+            }
+        }
     }
-    store.push_samples("global", slot, &prices).await?;
-    println!("slot {} +{} samples", slot, prices.len());
+}
+
+async fn process(store: &Store, slot: u64, block: &Block) -> redis::RedisResult<()> {
+    let sets = store.tracked_sets().await?;
+    let mut global = vec![];
+    let mut per_set: HashMap<&str, Vec<u64>> = HashMap::new();
+    for tx in &block.transactions {
+        let Some(fee) = compute_budget::tx_fee(tx) else {
+            continue;
+        };
+        global.push(fee.cu_price);
+        if sets.is_empty() {
+            continue;
+        }
+        let writable = tx.writable_keys();
+        for (id, accounts) in &sets {
+            if accounts.iter().any(|a| writable.contains(&a.as_str())) {
+                per_set.entry(id.as_str()).or_default().push(fee.cu_price);
+            }
+        }
+    }
+    store.push_samples(GLOBAL, slot, &global).await?;
+    for (id, prices) in &per_set {
+        store.push_samples(id, slot, prices).await?;
+    }
+    println!("slot {} +{} samples, {} sets hit", slot, global.len(), per_set.len());
     Ok(())
 }

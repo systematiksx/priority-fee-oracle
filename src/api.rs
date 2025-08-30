@@ -31,8 +31,10 @@ struct FeesResponse {
     set: String,
     accounts: Vec<String>,
     unit: &'static str,
+    source: &'static str,
     #[serde(flatten)]
     fees: Summary,
+    recent_fees: Option<Summary>,
 }
 
 fn internal(e: impl std::fmt::Display) -> (StatusCode, String) {
@@ -45,9 +47,13 @@ async fn fees(State(st): State<AppState>, Query(q): Query<FeesQuery>) -> Result<
     if set != sets::GLOBAL {
         st.store.register_set(&set, &accounts).await.map_err(internal)?;
     }
-    let v = st.store.samples(&set).await.map_err(internal)?;
-    let Some(fees) = stats::summarize(v) else {
-        return Err((StatusCode::SERVICE_UNAVAILABLE, "no samples yet".into()));
+    let tx = stats::summarize(st.store.samples(&set).await.map_err(internal)?);
+    let recent = stats::summarize(st.store.recent_fees(&set).await.map_err(internal)?);
+    // recent fees are per-slot minimums, only use them if there's nothing better
+    let (source, fees) = match (tx, recent) {
+        (Some(t), _) => ("blocks", t),
+        (None, Some(r)) => ("recent_fees", r),
+        (None, None) => return Err((StatusCode::SERVICE_UNAVAILABLE, "no samples yet".into())),
     };
-    Ok(Json(FeesResponse { set, accounts, unit: "microlamports_per_cu", fees }))
+    Ok(Json(FeesResponse { set, accounts, unit: "microlamports_per_cu", source, fees, recent_fees: recent }))
 }
