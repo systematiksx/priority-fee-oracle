@@ -16,7 +16,7 @@ async fn main() -> anyhow::Result<()> {
     dotenvy::dotenv().ok();
     let cfg = Config::from_env();
     println!("{cfg:#?}");
-    let rpc = RpcClient::new(&cfg.rpc_url);
+    let rpc = RpcClient::new(&cfg.rpc_url, cfg.rpc_max_rps);
     let store = Store::connect(&cfg.redis_url, cfg.window_slots).await?;
 
     let v: Vec<u64> = rpc.recent_fees(&[]).await?.iter().map(|f| f.prioritization_fee).collect();

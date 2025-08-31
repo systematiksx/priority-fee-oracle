@@ -3,6 +3,7 @@ use std::time::Duration;
 #[derive(Debug, Clone)]
 pub struct Config {
     pub rpc_url: String,
+    pub rpc_max_rps: u32,
     pub redis_url: String,
     pub listen_addr: String,
     pub window_slots: u64,
@@ -19,6 +20,7 @@ impl Config {
     pub fn from_env() -> Self {
         Self {
             rpc_url: env_or("RPC_URL", "https://api.mainnet-beta.solana.com".to_string()),
+            rpc_max_rps: env_or("RPC_MAX_RPS", 4),
             redis_url: env_or("REDIS_URL", "redis://127.0.0.1:6379".to_string()),
             listen_addr: env_or("LISTEN_ADDR", "0.0.0.0:8080".to_string()),
             window_slots: env_or("WINDOW_SLOTS", 150),

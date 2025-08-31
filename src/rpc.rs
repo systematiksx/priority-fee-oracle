@@ -1,9 +1,15 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
+use reqwest::StatusCode;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use tokio::sync::Mutex;
+use tokio::time::{sleep, sleep_until, Instant};
+
+const MAX_RETRIES: u32 = 4;
 
 #[derive(Debug, thiserror::Error)]
 pub enum RpcError {
@@ -37,21 +43,51 @@ pub struct RpcClient {
     http: reqwest::Client,
     url: String,
     id: Arc<AtomicU64>,
+    // shared across all tasks, the provider limit is per key not per task
+    next_at: Arc<Mutex<Instant>>,
+    min_gap: Duration,
 }
 
 impl RpcClient {
-    pub fn new(url: &str) -> Self {
-        Self { http: reqwest::Client::new(), url: url.to_string(), id: Arc::new(AtomicU64::new(1)) }
+    pub fn new(url: &str, max_rps: u32) -> Self {
+        Self {
+            http: reqwest::Client::builder().timeout(Duration::from_secs(20)).build().unwrap(),
+            url: url.to_string(),
+            id: Arc::new(AtomicU64::new(1)),
+            next_at: Arc::new(Mutex::new(Instant::now())),
+            min_gap: Duration::from_millis(1000 / max_rps.max(1) as u64),
+        }
+    }
+
+    async fn throttle(&self) {
+        let mut next = self.next_at.lock().await;
+        if *next > Instant::now() {
+            sleep_until(*next).await;
+        }
+        *next = Instant::now() + self.min_gap;
     }
 
     pub async fn call<T: DeserializeOwned>(&self, method: &str, params: Value) -> Result<T, RpcError> {
         let id = self.id.fetch_add(1, Ordering::Relaxed);
         let body = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
-        let res: Response<T> = self.http.post(&self.url).json(&body).send().await?.json().await?;
-        if let Some(e) = res.error {
-            return Err(RpcError::Rpc { code: e.code, message: e.message });
+        let mut attempt = 0;
+        loop {
+            self.throttle().await;
+            let resp = self.http.post(&self.url).json(&body).send().await?;
+            let status = resp.status();
+            if (status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error()) && attempt < MAX_RETRIES {
+                attempt += 1;
+                let backoff = Duration::from_millis(250 * 2u64.pow(attempt));
+                eprintln!("{method}: {status}, retry in {backoff:?}");
+                sleep(backoff).await;
+                continue;
+            }
+            let res: Response<T> = resp.error_for_status()?.json().await?;
+            if let Some(e) = res.error {
+                return Err(RpcError::Rpc { code: e.code, message: e.message });
+            }
+            return res.result.ok_or(RpcError::Rpc { code: 0, message: "null result".into() });
         }
-        res.result.ok_or(RpcError::Rpc { code: 0, message: "null result".into() })
     }
 
     pub async fn get_slot(&self) -> Result<u64, RpcError> {
