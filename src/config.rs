@@ -1,0 +1,30 @@
+use std::time::Duration;
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    pub rpc_url: String,
+    pub redis_url: String,
+    pub listen_addr: String,
+    pub window_slots: u64,
+    pub sample_every: u64,
+    pub poll_interval: Duration,
+    pub recent_fees_interval: Duration,
+}
+
+fn env_or<T: std::str::FromStr>(key: &str, default: T) -> T {
+    std::env::var(key).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+}
+
+impl Config {
+    pub fn from_env() -> Self {
+        Self {
+            rpc_url: env_or("RPC_URL", "https://api.mainnet-beta.solana.com".to_string()),
+            redis_url: env_or("REDIS_URL", "redis://127.0.0.1:6379".to_string()),
+            listen_addr: env_or("LISTEN_ADDR", "0.0.0.0:8080".to_string()),
+            window_slots: env_or("WINDOW_SLOTS", 150),
+            sample_every: env_or("SAMPLE_EVERY_SLOTS", 10),
+            poll_interval: Duration::from_millis(env_or("POLL_MS", 2000)),
+            recent_fees_interval: Duration::from_millis(env_or("RECENT_FEES_MS", 10_000)),
+        }
+    }
+}

@@ -6,20 +6,19 @@ use redis::AsyncCommands;
 
 use crate::rpc::PrioFee;
 
-// ~1 min of slots
-const WINDOW_SLOTS: u64 = 150;
 const KEY_TTL_SECS: i64 = 3600;
 
 #[derive(Clone)]
 pub struct Store {
     conn: ConnectionManager,
+    window_slots: u64,
 }
 
 impl Store {
-    pub async fn connect(url: &str) -> redis::RedisResult<Self> {
+    pub async fn connect(url: &str, window_slots: u64) -> redis::RedisResult<Self> {
         let client = redis::Client::open(url)?;
         let conn = ConnectionManager::new(client).await?;
-        Ok(Self { conn })
+        Ok(Self { conn, window_slots })
     }
 
     // zset per account set, score = slot so the window can be cut by slot range.
@@ -43,7 +42,7 @@ impl Store {
         redis::pipe()
             .zadd_multiple(key, items)
             .ignore()
-            .zrembyscore(key, 0, tip.saturating_sub(WINDOW_SLOTS) as i64)
+            .zrembyscore(key, 0, tip.saturating_sub(self.window_slots) as i64)
             .ignore()
             .expire(key, KEY_TTL_SECS)
             .ignore()

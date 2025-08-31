@@ -2,23 +2,19 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use crate::compute_budget;
+use crate::config::Config;
 use crate::rpc::{Block, RpcClient};
 use crate::sets::GLOBAL;
 use crate::store::Store;
 
-// ~4s worth of slots. free tier can't eat every block
-const SAMPLE_EVERY: u64 = 10;
-const POLL: Duration = Duration::from_secs(2);
-const RECENT_FEES_EVERY: Duration = Duration::from_secs(10);
-
-pub async fn run(rpc: RpcClient, store: Store) {
-    tokio::spawn(poll_recent_fees(rpc.clone(), store.clone()));
+pub async fn run(cfg: Config, rpc: RpcClient, store: Store) {
+    tokio::spawn(poll_recent_fees(cfg.recent_fees_interval, rpc.clone(), store.clone()));
 
     // TODO: slotSubscribe over ws instead of polling getSlot?
     // let (mut ws, _) = tokio_tungstenite::connect_async(&ws_url).await?;
     // ws.send(json!({"jsonrpc": "2.0", "id": 1, "method": "slotSubscribe"}).to_string().into()).await?;
     let mut last: Option<u64> = None;
-    let mut tick = tokio::time::interval(POLL);
+    let mut tick = tokio::time::interval(cfg.poll_interval);
     loop {
         tick.tick().await;
         let tip = match rpc.get_slot().await {
@@ -29,7 +25,8 @@ pub async fn run(rpc: RpcClient, store: Store) {
             }
         };
         if let Some(l) = last {
-            if tip < l + SAMPLE_EVERY {
+            // free tier can't eat every block
+            if tip < l + cfg.sample_every {
                 continue;
             }
         }
@@ -53,9 +50,9 @@ pub async fn run(rpc: RpcClient, store: Store) {
     }
 }
 
-// one call per set every 10s. fine while there are a handful of sets
-async fn poll_recent_fees(rpc: RpcClient, store: Store) {
-    let mut tick = tokio::time::interval(RECENT_FEES_EVERY);
+// one call per set per tick. fine while there are a handful of sets
+async fn poll_recent_fees(every: Duration, rpc: RpcClient, store: Store) {
+    let mut tick = tokio::time::interval(every);
     loop {
         tick.tick().await;
         let mut sets = store.tracked_sets().await.unwrap_or_default();
