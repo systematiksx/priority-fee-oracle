@@ -4,6 +4,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 
+use crate::rpc::RpcClient;
 use crate::sets;
 use crate::stats::{self, Summary};
 use crate::store::Store;
@@ -11,6 +12,7 @@ use crate::store::Store;
 #[derive(Clone)]
 pub struct AppState {
     pub store: Store,
+    pub rpc: RpcClient,
 }
 
 pub fn router(state: AppState) -> Router {
@@ -48,7 +50,13 @@ async fn fees(State(st): State<AppState>, Query(q): Query<FeesQuery>) -> Result<
         st.store.register_set(&set, &accounts).await.map_err(internal)?;
     }
     let tx = stats::summarize(st.store.samples(&set).await.map_err(internal)?);
-    let recent = stats::summarize(st.store.recent_fees(&set).await.map_err(internal)?);
+    let mut recent = stats::summarize(st.store.recent_fees(&set).await.map_err(internal)?);
+    if tx.is_none() && recent.is_none() {
+        // first time we see this set, the collector hasn't picked it up yet
+        let fees = st.rpc.recent_fees(&accounts).await.map_err(internal)?;
+        st.store.push_recent_fees(&set, &fees).await.map_err(internal)?;
+        recent = stats::summarize(fees.iter().map(|f| f.prioritization_fee).collect());
+    }
     // recent fees are per-slot minimums, only use them if there's nothing better
     let (source, fees) = match (tx, recent) {
         (Some(t), _) => ("blocks", t),
