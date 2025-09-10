@@ -9,6 +9,8 @@ use serde_json::{json, Value};
 use tokio::sync::Mutex;
 use tokio::time::{sleep, sleep_until, Instant};
 
+use crate::metrics;
+
 const MAX_RETRIES: u32 = 4;
 
 #[derive(Debug, thiserror::Error)]
@@ -73,8 +75,18 @@ impl RpcClient {
         let mut attempt = 0;
         loop {
             self.throttle().await;
-            let resp = self.http.post(&self.url).json(&body).send().await?;
+            let timer = metrics::RPC_LATENCY.with_label_values(&[method]).start_timer();
+            let resp = self.http.post(&self.url).json(&body).send().await;
+            timer.observe_duration();
+            let resp = match resp {
+                Ok(r) => r,
+                Err(e) => {
+                    metrics::RPC_REQUESTS.with_label_values(&[method, "http_error"]).inc();
+                    return Err(e.into());
+                }
+            };
             let status = resp.status();
+            metrics::RPC_REQUESTS.with_label_values(&[method, status.as_str()]).inc();
             if (status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error()) && attempt < MAX_RETRIES {
                 attempt += 1;
                 let backoff = Duration::from_millis(250 * 2u64.pow(attempt));
@@ -84,6 +96,7 @@ impl RpcClient {
             }
             let res: Response<T> = resp.error_for_status()?.json().await?;
             if let Some(e) = res.error {
+                metrics::RPC_REQUESTS.with_label_values(&[method, "rpc_error"]).inc();
                 return Err(RpcError::Rpc { code: e.code, message: e.message });
             }
             return res.result.ok_or(RpcError::Rpc { code: 0, message: "null result".into() });

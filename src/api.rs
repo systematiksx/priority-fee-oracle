@@ -4,6 +4,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 
+use crate::metrics;
 use crate::rpc::RpcClient;
 use crate::sets;
 use crate::stats::{self, Summary};
@@ -16,7 +17,11 @@ pub struct AppState {
 }
 
 pub fn router(state: AppState) -> Router {
-    Router::new().route("/health", get(health)).route("/v1/fees", get(fees)).with_state(state)
+    Router::new()
+        .route("/health", get(health))
+        .route("/v1/fees", get(fees))
+        .route("/metrics", get(|| async { metrics::render() }))
+        .with_state(state)
 }
 
 async fn health() -> &'static str {

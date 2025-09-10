@@ -3,8 +3,10 @@ use std::time::Duration;
 
 use crate::compute_budget;
 use crate::config::Config;
+use crate::metrics;
 use crate::rpc::{Block, RpcClient};
 use crate::sets::GLOBAL;
+use crate::stats;
 use crate::store::Store;
 
 pub async fn run(cfg: Config, rpc: RpcClient, store: Store) {
@@ -18,7 +20,10 @@ pub async fn run(cfg: Config, rpc: RpcClient, store: Store) {
     loop {
         tick.tick().await;
         let tip = match rpc.get_slot().await {
-            Ok(s) => s,
+            Ok(s) => {
+                metrics::LATEST_SLOT.set(s as i64);
+                s
+            }
             Err(e) => {
                 eprintln!("getSlot: {e}");
                 continue;
@@ -56,12 +61,18 @@ async fn poll_recent_fees(every: Duration, rpc: RpcClient, store: Store) {
     loop {
         tick.tick().await;
         let mut sets = store.tracked_sets().await.unwrap_or_default();
+        metrics::TRACKED_SETS.set(sets.len() as i64);
         sets.insert(GLOBAL.to_string(), vec![]);
         for (id, accounts) in sets {
             match rpc.recent_fees(&accounts).await {
                 Ok(fees) => {
                     if let Err(e) = store.push_recent_fees(&id, &fees).await {
                         eprintln!("redis: {e}");
+                    }
+                    if id == GLOBAL {
+                        if let Ok(Some(s)) = store.recent_fees(GLOBAL).await.map(stats::summarize) {
+                            metrics::set_fee("recent_fees", &s);
+                        }
                     }
                 }
                 Err(e) => eprintln!("getRecentPrioritizationFees {id}: {e}"),
@@ -92,6 +103,11 @@ async fn process(store: &Store, slot: u64, block: &Block) -> redis::RedisResult<
     store.push_samples(GLOBAL, slot, &global).await?;
     for (id, prices) in &per_set {
         store.push_samples(id, slot, prices).await?;
+    }
+    metrics::BLOCKS_SAMPLED.inc();
+    metrics::TX_SAMPLES.inc_by(global.len() as u64);
+    if let Some(s) = stats::summarize(store.samples(GLOBAL).await?) {
+        metrics::set_fee("blocks", &s);
     }
     println!("slot {} +{} samples, {} sets hit", slot, global.len(), per_set.len());
     Ok(())
