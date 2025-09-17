@@ -1,12 +1,13 @@
 use std::sync::LazyLock;
 
 use prometheus::{
-    register_gauge_vec, register_histogram_vec, register_int_counter, register_int_counter_vec, register_int_gauge,
-    Encoder, GaugeVec, HistogramVec, IntCounter, IntCounterVec, IntGauge, TextEncoder,
+    Encoder, GaugeVec, HistogramVec, IntCounter, IntCounterVec, IntGauge, TextEncoder, register_gauge_vec,
+    register_histogram_vec, register_int_counter, register_int_counter_vec, register_int_gauge,
 };
 
 pub static RPC_REQUESTS: LazyLock<IntCounterVec> = LazyLock::new(|| {
-    register_int_counter_vec!("pfo_rpc_requests_total", "rpc calls by method and result", &["method", "status"]).unwrap()
+    register_int_counter_vec!("pfo_rpc_requests_total", "rpc calls by method and result", &["method", "status"])
+        .unwrap()
 });
 
 pub static RPC_LATENCY: LazyLock<HistogramVec> = LazyLock::new(|| {

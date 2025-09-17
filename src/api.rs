@@ -48,7 +48,10 @@ fn internal(e: impl std::fmt::Display) -> (StatusCode, String) {
     (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
 }
 
-async fn fees(State(st): State<AppState>, Query(q): Query<FeesQuery>) -> Result<Json<FeesResponse>, (StatusCode, String)> {
+async fn fees(
+    State(st): State<AppState>,
+    Query(q): Query<FeesQuery>,
+) -> Result<Json<FeesResponse>, (StatusCode, String)> {
     let accounts = sets::parse_accounts(q.accounts.as_deref().unwrap_or("")).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     let set = sets::set_id(&accounts);
     if set != sets::GLOBAL {

@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use redis::aio::ConnectionManager;
 use redis::AsyncCommands;
+use redis::aio::ConnectionManager;
 
 use crate::rpc::PrioFee;
 
@@ -24,7 +24,8 @@ impl Store {
     // zset per account set, score = slot so the window can be cut by slot range.
     // member has to be unique per tx or same prices collapse into one entry
     pub async fn push_samples(&self, set: &str, slot: u64, prices: &[u64]) -> redis::RedisResult<()> {
-        let items: Vec<(u64, String)> = prices.iter().enumerate().map(|(i, p)| (slot, format!("{slot}:{i}:{p}"))).collect();
+        let items: Vec<(u64, String)> =
+            prices.iter().enumerate().map(|(i, p)| (slot, format!("{slot}:{i}:{p}"))).collect();
         self.push(&format!("pfo:tx:{set}"), slot, &items).await
     }
 
@@ -33,7 +34,8 @@ impl Store {
         let Some(tip) = fees.iter().map(|f| f.slot).max() else {
             return Ok(());
         };
-        let items: Vec<(u64, String)> = fees.iter().map(|f| (f.slot, format!("{}:{}", f.slot, f.prioritization_fee))).collect();
+        let items: Vec<(u64, String)> =
+            fees.iter().map(|f| (f.slot, format!("{}:{}", f.slot, f.prioritization_fee))).collect();
         self.push(&format!("pfo:rpf:{set}"), tip, &items).await
     }
 
