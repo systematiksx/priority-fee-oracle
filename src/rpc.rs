@@ -133,8 +133,6 @@ pub struct PrioFee {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Block {
-    pub parent_slot: u64,
-    pub block_time: Option<i64>,
     pub transactions: Vec<BlockTx>,
 }
 
@@ -142,13 +140,13 @@ pub struct Block {
 pub struct BlockTx {
     pub transaction: Tx,
     pub meta: Option<Meta>,
+    #[allow(dead_code)]
     #[serde(default)]
     pub version: Option<Value>,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct Tx {
-    pub signatures: Vec<String>,
     pub message: Message,
 }
 
@@ -172,24 +170,18 @@ pub struct Header {
 #[serde(rename_all = "camelCase")]
 pub struct Instruction {
     pub program_id_index: usize,
-    #[serde(default)]
-    pub accounts: Vec<usize>,
     pub data: String,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Meta {
-    pub err: Option<Value>,
-    pub fee: u64,
     pub loaded_addresses: Option<LoadedAddresses>,
-    pub compute_units_consumed: Option<u64>,
 }
 
 #[derive(Debug, Default, Deserialize)]
 pub struct LoadedAddresses {
     pub writable: Vec<String>,
-    pub readonly: Vec<String>,
 }
 
 impl BlockTx {

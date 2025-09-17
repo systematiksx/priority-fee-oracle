@@ -85,11 +85,13 @@ async fn process(store: &Store, slot: u64, block: &Block) -> redis::RedisResult<
     let sets = store.tracked_sets().await?;
     let mut global = vec![];
     let mut per_set: HashMap<&str, Vec<u64>> = HashMap::new();
+    let mut paid = 0;
     for tx in &block.transactions {
         let Some(fee) = compute_budget::tx_fee(tx) else {
             continue;
         };
         global.push(fee.cu_price);
+        paid += fee.priority_lamports();
         if sets.is_empty() {
             continue;
         }
@@ -109,6 +111,12 @@ async fn process(store: &Store, slot: u64, block: &Block) -> redis::RedisResult<
     if let Some(s) = stats::summarize(store.samples(GLOBAL).await?) {
         metrics::set_fee("blocks", &s);
     }
-    println!("slot {} +{} samples, {} sets hit", slot, global.len(), per_set.len());
+    println!(
+        "slot {} +{} samples, {} sets hit, {:.4} SOL in prio fees",
+        slot,
+        global.len(),
+        per_set.len(),
+        paid as f64 / 1e9
+    );
     Ok(())
 }
