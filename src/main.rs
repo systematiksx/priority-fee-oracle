@@ -2,6 +2,7 @@ mod api;
 mod compute_budget;
 mod config;
 mod metrics;
+mod oracle;
 mod rpc;
 mod sampler;
 mod sets;
@@ -25,7 +26,7 @@ async fn main() -> anyhow::Result<()> {
     // TODO: grpc server for proto/fee_oracle.proto. needs tonic + prost + build.rs codegen,
     // skipping until somebody actually asks for it. REST covers everything for now
 
-    let app = api::router(api::AppState { store, rpc });
+    let app = api::router(oracle::Oracle { store, rpc });
     let listener = tokio::net::TcpListener::bind(&cfg.listen_addr).await?;
     println!("listening on {}", cfg.listen_addr);
     axum::serve(listener, app).await?;
