@@ -23,6 +23,9 @@ pub async fn run(cfg: Config, rpc: RpcClient, store: Store) {
         let tip = match rpc.get_slot().await {
             Ok(s) => {
                 metrics::LATEST_SLOT.set(s as i64);
+                if let Err(e) = store.set_tip(s).await {
+                    warn!("redis: {e}");
+                }
                 s
             }
             Err(e) => {
@@ -71,7 +74,7 @@ async fn poll_recent_fees(every: Duration, rpc: RpcClient, store: Store) {
                         warn!("redis: {e}");
                     }
                     if id == GLOBAL {
-                        if let Ok(Some(s)) = store.recent_fees(GLOBAL).await.map(stats::summarize) {
+                        if let Ok(Some(s)) = store.recent_fees(GLOBAL).await.as_deref().map(stats::summarize_samples) {
                             metrics::set_fee("recent_fees", &s);
                         }
                     }
@@ -109,10 +112,16 @@ async fn process(store: &Store, slot: u64, block: &Block) -> redis::RedisResult<
     }
     metrics::BLOCKS_SAMPLED.inc();
     metrics::TX_SAMPLES.inc_by(global.len() as u64);
-    if let Some(s) = stats::summarize(store.samples(GLOBAL).await?) {
+    if let Some(s) = stats::summarize_samples(&store.samples(GLOBAL).await?) {
         metrics::set_fee("blocks", &s);
     }
-    info!(slot, samples = global.len(), sets_hit = per_set.len(), "block sampled, {:.4} SOL in prio fees", paid as f64 / 1e9);
+    info!(
+        slot,
+        samples = global.len(),
+        sets_hit = per_set.len(),
+        "block sampled, {:.4} SOL in prio fees",
+        paid as f64 / 1e9
+    );
     debug!(?per_set);
     Ok(())
 }

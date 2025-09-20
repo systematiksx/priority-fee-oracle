@@ -21,6 +21,14 @@ pub enum OracleError {
 }
 
 #[derive(Debug, Serialize)]
+pub struct Window {
+    pub tip_slot: u64,
+    pub from_slot: u64,
+    // distinct sampled blocks that had at least one matching tx
+    pub blocks: usize,
+}
+
+#[derive(Debug, Serialize)]
 pub struct FeeEstimate {
     pub set_id: String,
     pub accounts: Vec<String>,
@@ -29,12 +37,14 @@ pub struct FeeEstimate {
     #[serde(flatten)]
     pub fees: Summary,
     pub recent_fees: Option<Summary>,
+    pub window: Window,
 }
 
 #[derive(Clone)]
 pub struct Oracle {
     pub store: Store,
     pub rpc: RpcClient,
+    pub window_slots: u64,
 }
 
 impl Oracle {
@@ -45,8 +55,9 @@ impl Oracle {
             self.store.register_set(&set_id, &accounts).await?;
         }
 
-        let tx = stats::summarize(self.store.samples(&set_id).await?);
-        let mut recent = stats::summarize(self.store.recent_fees(&set_id).await?);
+        let samples = self.store.samples(&set_id).await?;
+        let tx = stats::summarize_samples(&samples);
+        let mut recent = stats::summarize_samples(&self.store.recent_fees(&set_id).await?);
         if tx.is_none() && recent.is_none() {
             // first time we see this set, the collector hasn't picked it up yet
             let fees = self.rpc.recent_fees(&accounts).await?;
@@ -60,6 +71,10 @@ impl Oracle {
             (None, Some(r)) => ("recent_fees", r),
             (None, None) => return Err(OracleError::NoData),
         };
-        Ok(FeeEstimate { set_id, accounts, unit: "microlamports_per_cu", source, fees, recent_fees: recent })
+        let tip_slot = self.store.tip().await?.unwrap_or(0);
+        let mut slots: Vec<u64> = samples.iter().map(|(s, _)| *s).collect();
+        slots.dedup();
+        let window = Window { tip_slot, from_slot: tip_slot.saturating_sub(self.window_slots), blocks: slots.len() };
+        Ok(FeeEstimate { set_id, accounts, unit: "microlamports_per_cu", source, fees, recent_fees: recent, window })
     }
 }

@@ -52,18 +52,38 @@ impl Store {
             .await
     }
 
-    pub async fn samples(&self, set: &str) -> redis::RedisResult<Vec<u64>> {
+    pub async fn set_tip(&self, slot: u64) -> redis::RedisResult<()> {
+        let mut conn = self.conn.clone();
+        conn.set("pfo:tip", slot).await
+    }
+
+    pub async fn tip(&self) -> redis::RedisResult<Option<u64>> {
+        let mut conn = self.conn.clone();
+        conn.get("pfo:tip").await
+    }
+
+    // (slot, micro-lamports per CU)
+    pub async fn samples(&self, set: &str) -> redis::RedisResult<Vec<(u64, u64)>> {
         self.values(&format!("pfo:tx:{set}")).await
     }
 
-    pub async fn recent_fees(&self, set: &str) -> redis::RedisResult<Vec<u64>> {
+    pub async fn recent_fees(&self, set: &str) -> redis::RedisResult<Vec<(u64, u64)>> {
         self.values(&format!("pfo:rpf:{set}")).await
     }
 
-    async fn values(&self, key: &str) -> redis::RedisResult<Vec<u64>> {
+    // keys only get trimmed when something is pushed, so a set that stopped getting hits would
+    // keep serving its old samples. cut by the current tip on read
+    async fn values(&self, key: &str) -> redis::RedisResult<Vec<(u64, u64)>> {
+        let from = self.tip().await?.unwrap_or(0).saturating_sub(self.window_slots);
         let mut conn = self.conn.clone();
-        let members: Vec<String> = conn.zrange(key, 0, -1).await?;
-        Ok(members.iter().filter_map(|m| m.rsplit(':').next()?.parse().ok()).collect())
+        let members: Vec<String> = conn.zrangebyscore(key, from, "+inf").await?;
+        Ok(members
+            .iter()
+            .filter_map(|m| {
+                let (slot, rest) = m.split_once(':')?;
+                Some((slot.parse().ok()?, rest.rsplit(':').next()?.parse().ok()?))
+            })
+            .collect())
     }
 
     pub async fn register_set(&self, id: &str, accounts: &[String]) -> redis::RedisResult<()> {

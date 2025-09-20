@@ -23,6 +23,12 @@ message Percentiles {
   uint32 samples = 5;
 }
 
+message Window {
+  uint64 tip_slot = 1;
+  uint64 from_slot = 2;
+  uint32 blocks = 3;
+}
+
 message FeeEstimate {
   string set_id = 1;
   repeated string accounts = 2;
@@ -31,4 +37,5 @@ message FeeEstimate {
   // micro-lamports per CU, i.e. what goes into SetComputeUnitPrice
   Percentiles fees = 4;
   Percentiles recent_fees = 5;
+  Window window = 6;
 }

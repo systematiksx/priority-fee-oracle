@@ -16,6 +16,10 @@ pub fn percentile(sorted: &[u64], q: usize) -> u64 {
     sorted[rank.clamp(1, sorted.len()) - 1]
 }
 
+pub fn summarize_samples(samples: &[(u64, u64)]) -> Option<Summary> {
+    summarize(samples.iter().map(|(_, v)| *v).collect())
+}
+
 pub fn summarize(mut v: Vec<u64>) -> Option<Summary> {
     if v.is_empty() {
         return None;
