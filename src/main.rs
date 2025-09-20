@@ -1,10 +1,10 @@
 mod api;
+mod collector;
 mod compute_budget;
 mod config;
 mod metrics;
 mod oracle;
 mod rpc;
-mod sampler;
 mod sets;
 mod stats;
 mod store;
@@ -21,7 +21,7 @@ async fn main() -> anyhow::Result<()> {
     let rpc = RpcClient::new(&cfg.rpc_url, cfg.rpc_max_rps);
     let store = Store::connect(&cfg.redis_url, cfg.window_slots).await?;
 
-    tokio::spawn(sampler::run(cfg.clone(), rpc.clone(), store.clone()));
+    tokio::spawn(collector::run(cfg.clone(), rpc.clone(), store.clone()));
 
     // TODO: grpc server for proto/fee_oracle.proto. needs tonic + prost + build.rs codegen,
     // skipping until somebody actually asks for it. REST covers everything for now
