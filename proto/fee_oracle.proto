@@ -1,0 +1,34 @@
+syntax = "proto3";
+
+package pfo.v1;
+
+// same thing as GET /v1/fees, for clients that already speak grpc.
+// not served yet, see TODO in main.rs
+service FeeOracle {
+  rpc GetFees(GetFeesRequest) returns (FeeEstimate);
+  // push a fresh estimate every time a sampled block lands
+  rpc WatchFees(GetFeesRequest) returns (stream FeeEstimate);
+}
+
+message GetFeesRequest {
+  // writable accounts the tx will touch, empty = global
+  repeated string accounts = 1;
+}
+
+message Percentiles {
+  uint64 p50 = 1;
+  uint64 p75 = 2;
+  uint64 p90 = 3;
+  uint64 max = 4;
+  uint32 samples = 5;
+}
+
+message FeeEstimate {
+  string set_id = 1;
+  repeated string accounts = 2;
+  // "blocks" or "recent_fees"
+  string source = 3;
+  // micro-lamports per CU, i.e. what goes into SetComputeUnitPrice
+  Percentiles fees = 4;
+  Percentiles recent_fees = 5;
+}

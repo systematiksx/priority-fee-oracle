@@ -22,6 +22,9 @@ async fn main() -> anyhow::Result<()> {
 
     tokio::spawn(sampler::run(cfg.clone(), rpc.clone(), store.clone()));
 
+    // TODO: grpc server for proto/fee_oracle.proto. needs tonic + prost + build.rs codegen,
+    // skipping until somebody actually asks for it. REST covers everything for now
+
     let app = api::router(api::AppState { store, rpc });
     let listener = tokio::net::TcpListener::bind(&cfg.listen_addr).await?;
     println!("listening on {}", cfg.listen_addr);
