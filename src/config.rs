@@ -10,6 +10,7 @@ pub struct Config {
     pub sample_every: u64,
     pub poll_interval: Duration,
     pub recent_fees_interval: Duration,
+    pub include_zero_fees: bool,
 }
 
 fn env_or<T: std::str::FromStr>(key: &str, default: T) -> T {
@@ -27,6 +28,7 @@ impl Config {
             sample_every: env_or("SAMPLE_EVERY_SLOTS", 10),
             poll_interval: Duration::from_millis(env_or("POLL_MS", 2000)),
             recent_fees_interval: Duration::from_millis(env_or("RECENT_FEES_MS", 10_000)),
+            include_zero_fees: env_or("INCLUDE_ZERO_FEES", false),
         }
     }
 }

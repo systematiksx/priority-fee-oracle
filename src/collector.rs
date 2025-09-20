@@ -43,7 +43,7 @@ pub async fn run(cfg: Config, rpc: RpcClient, store: Store) {
         for slot in (tip - 2..=tip).rev() {
             match rpc.get_block(slot).await {
                 Ok(block) => {
-                    if let Err(e) = process(&store, slot, &block).await {
+                    if let Err(e) = process(&store, slot, &block, cfg.include_zero_fees).await {
                         warn!("redis: {e}");
                     }
                     last = Some(slot);
@@ -85,7 +85,7 @@ async fn poll_recent_fees(every: Duration, rpc: RpcClient, store: Store) {
     }
 }
 
-async fn process(store: &Store, slot: u64, block: &Block) -> redis::RedisResult<()> {
+async fn process(store: &Store, slot: u64, block: &Block, include_zero: bool) -> redis::RedisResult<()> {
     let sets = store.tracked_sets().await?;
     let mut global = vec![];
     let mut per_set: HashMap<&str, Vec<u64>> = HashMap::new();
@@ -94,6 +94,11 @@ async fn process(store: &Store, slot: u64, block: &Block) -> redis::RedisResult<
         let Some(fee) = compute_budget::tx_fee(tx) else {
             continue;
         };
+        // ~40% of non-vote txs set no price at all (they tip jito instead). counting them drags
+        // p50 to 0 which is a useless recommendation
+        if fee.cu_price == 0 && !include_zero {
+            continue;
+        }
         global.push(fee.cu_price);
         paid += fee.priority_lamports();
         if sets.is_empty() {
