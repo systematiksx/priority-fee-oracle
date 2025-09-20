@@ -8,6 +8,7 @@ use crate::rpc::{Block, RpcClient};
 use crate::sets::GLOBAL;
 use crate::stats;
 use crate::store::Store;
+use tracing::{debug, info, warn};
 
 pub async fn run(cfg: Config, rpc: RpcClient, store: Store) {
     tokio::spawn(poll_recent_fees(cfg.recent_fees_interval, rpc.clone(), store.clone()));
@@ -25,7 +26,7 @@ pub async fn run(cfg: Config, rpc: RpcClient, store: Store) {
                 s
             }
             Err(e) => {
-                eprintln!("getSlot: {e}");
+                warn!("getSlot: {e}");
                 continue;
             }
         };
@@ -40,14 +41,14 @@ pub async fn run(cfg: Config, rpc: RpcClient, store: Store) {
             match rpc.get_block(slot).await {
                 Ok(block) => {
                     if let Err(e) = process(&store, slot, &block).await {
-                        eprintln!("redis: {e}");
+                        warn!("redis: {e}");
                     }
                     last = Some(slot);
                     break;
                 }
                 Err(e) if e.is_skipped() => continue,
                 Err(e) => {
-                    eprintln!("getBlock {slot}: {e}");
+                    warn!("getBlock {slot}: {e}");
                     break;
                 }
             }
@@ -67,7 +68,7 @@ async fn poll_recent_fees(every: Duration, rpc: RpcClient, store: Store) {
             match rpc.recent_fees(&accounts).await {
                 Ok(fees) => {
                     if let Err(e) = store.push_recent_fees(&id, &fees).await {
-                        eprintln!("redis: {e}");
+                        warn!("redis: {e}");
                     }
                     if id == GLOBAL {
                         if let Ok(Some(s)) = store.recent_fees(GLOBAL).await.map(stats::summarize) {
@@ -75,7 +76,7 @@ async fn poll_recent_fees(every: Duration, rpc: RpcClient, store: Store) {
                         }
                     }
                 }
-                Err(e) => eprintln!("getRecentPrioritizationFees {id}: {e}"),
+                Err(e) => warn!("getRecentPrioritizationFees {id}: {e}"),
             }
         }
     }
@@ -111,12 +112,7 @@ async fn process(store: &Store, slot: u64, block: &Block) -> redis::RedisResult<
     if let Some(s) = stats::summarize(store.samples(GLOBAL).await?) {
         metrics::set_fee("blocks", &s);
     }
-    println!(
-        "slot {} +{} samples, {} sets hit, {:.4} SOL in prio fees",
-        slot,
-        global.len(),
-        per_set.len(),
-        paid as f64 / 1e9
-    );
+    info!(slot, samples = global.len(), sets_hit = per_set.len(), "block sampled, {:.4} SOL in prio fees", paid as f64 / 1e9);
+    debug!(?per_set);
     Ok(())
 }

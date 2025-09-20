@@ -8,6 +8,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
 use tokio::time::{Instant, sleep, sleep_until};
+use tracing::warn;
 
 use crate::metrics;
 
@@ -90,7 +91,7 @@ impl RpcClient {
             if (status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error()) && attempt < MAX_RETRIES {
                 attempt += 1;
                 let backoff = Duration::from_millis(250 * 2u64.pow(attempt));
-                eprintln!("{method}: {status}, retry in {backoff:?}");
+                warn!("{method}: {status}, retry in {backoff:?}");
                 sleep(backoff).await;
                 continue;
             }

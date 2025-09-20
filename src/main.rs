@@ -12,12 +12,17 @@ mod store;
 use config::Config;
 use rpc::RpcClient;
 use store::Store;
+use tracing::info;
+use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     dotenvy::dotenv().ok();
+    tracing_subscriber::fmt()
+        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
+        .init();
     let cfg = Config::from_env();
-    println!("{cfg:#?}");
+    info!(?cfg, "starting");
     let rpc = RpcClient::new(&cfg.rpc_url, cfg.rpc_max_rps);
     let store = Store::connect(&cfg.redis_url, cfg.window_slots).await?;
 
@@ -28,7 +33,7 @@ async fn main() -> anyhow::Result<()> {
 
     let app = api::router(oracle::Oracle { store, rpc });
     let listener = tokio::net::TcpListener::bind(&cfg.listen_addr).await?;
-    println!("listening on {}", cfg.listen_addr);
+    info!("listening on {}", cfg.listen_addr);
     axum::serve(listener, app).await?;
     Ok(())
 }

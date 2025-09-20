@@ -4,6 +4,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use serde::Deserialize;
+use tower_http::cors::CorsLayer;
+use tower_http::trace::TraceLayer;
 
 use crate::metrics;
 use crate::oracle::{FeeEstimate, Oracle, OracleError};
@@ -13,6 +15,9 @@ pub fn router(oracle: Oracle) -> Router {
         .route("/health", get(health))
         .route("/v1/fees", get(fees))
         .route("/metrics", get(|| async { metrics::render() }))
+        .layer(TraceLayer::new_for_http())
+        // the ts client may run in a browser
+        .layer(CorsLayer::permissive())
         .with_state(oracle)
 }
 
