@@ -1,0 +1,19 @@
+{
+  "name": "priority-fee-oracle-client",
+  "version": "0.0.1",
+  "private": true,
+  "description": "tiny client for the priority-fee-oracle REST api",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit"
+  },
+  "author": "systematiksx",
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^22.18.6",
+    "typescript": "^5.9.2"
+  }
+}

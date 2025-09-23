@@ -1,2 +1,4 @@
 /target
 .env
+clients/ts/node_modules
+clients/ts/dist
