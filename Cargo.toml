@@ -2,6 +2,8 @@
 name = "priority-fee-oracle"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
+authors = ["systematiksx"]
 
 [dependencies]
 anyhow = "1"
