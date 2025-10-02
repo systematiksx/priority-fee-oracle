@@ -55,8 +55,9 @@ impl Oracle {
             self.store.register_set(&set_id, &accounts).await?;
         }
 
-        let samples = self.store.samples(&set_id).await?;
-        let tx = stats::summarize_samples(&samples);
+        let summary = self.store.summary(&set_id).await?;
+        let blocks = summary.map(|(_, b)| b).unwrap_or(0);
+        let tx = summary.map(|(s, _)| s);
         let mut recent = stats::summarize_samples(&self.store.recent_fees(&set_id).await?);
         if tx.is_none() && recent.is_none() {
             // first time we see this set, the collector hasn't picked it up yet
@@ -72,9 +73,7 @@ impl Oracle {
             (None, None) => return Err(OracleError::NoData),
         };
         let tip_slot = self.store.tip().await?.unwrap_or(0);
-        let mut slots: Vec<u64> = samples.iter().map(|(s, _)| *s).collect();
-        slots.dedup();
-        let window = Window { tip_slot, from_slot: tip_slot.saturating_sub(self.window_slots), blocks: slots.len() };
+        let window = Window { tip_slot, from_slot: tip_slot.saturating_sub(self.window_slots), blocks };
         Ok(FeeEstimate { set_id, accounts, unit: "microlamports_per_cu", source, fees, recent_fees: recent, window })
     }
 }
