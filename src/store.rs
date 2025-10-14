@@ -5,29 +5,8 @@ use redis::AsyncCommands;
 use redis::aio::ConnectionManager;
 
 use crate::rpc::PrioFee;
-use crate::stats::Summary;
 
 const KEY_TTL_SECS: i64 = 3600;
-
-// nearest rank, same as stats::percentile. returns p50 p75 p90 max n blocks
-const SUMMARY_LUA: &str = r#"
-local members = redis.call('ZRANGEBYSCORE', KEYS[1], ARGV[1], '+inf')
-local n = #members
-if n == 0 then return {} end
-local v, slots, blocks = {}, {}, 0
-for i, m in ipairs(members) do
-  local slot = string.match(m, '^(%d+):')
-  if not slots[slot] then slots[slot] = true; blocks = blocks + 1 end
-  v[i] = tonumber(string.match(m, '(%d+)$'))
-end
-table.sort(v)
-local function pct(q)
-  local rank = math.ceil(n * q / 100)
-  if rank < 1 then rank = 1 end
-  return v[rank]
-end
-return {pct(50), pct(75), pct(90), v[n], n, blocks}
-"#;
 
 #[derive(Clone)]
 pub struct Store {
@@ -81,18 +60,6 @@ impl Store {
     pub async fn tip(&self) -> redis::RedisResult<Option<u64>> {
         let mut conn = self.conn.clone();
         conn.get("pfo:tip").await
-    }
-
-    // does the sort inside redis so we don't ship the whole window over the wire on every request
-    pub async fn summary(&self, set: &str) -> redis::RedisResult<Option<(Summary, usize)>> {
-        let from = self.tip().await?.unwrap_or(0).saturating_sub(self.window_slots);
-        let mut conn = self.conn.clone();
-        let r: Vec<u64> =
-            redis::Script::new(SUMMARY_LUA).key(format!("pfo:tx:{set}")).arg(from).invoke_async(&mut conn).await?;
-        if r.len() < 6 {
-            return Ok(None);
-        }
-        Ok(Some((Summary { p50: r[0], p75: r[1], p90: r[2], max: r[3], samples: r[4] as usize }, r[5] as usize)))
     }
 
     // (slot, micro-lamports per CU)
