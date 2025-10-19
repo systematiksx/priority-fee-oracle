@@ -3,7 +3,21 @@ use crate::rpc::BlockTx;
 pub const PROGRAM_ID: &str = "ComputeBudget111111111111111111111111111111";
 const VOTE_PROGRAM: &str = "Vote111111111111111111111111111111111111111";
 const DEFAULT_IX_CU: u32 = 200_000;
+// simd-0170: builtins only get 3k reserved by default, not 200k
+const BUILTIN_IX_CU: u32 = 3_000;
 const MAX_CU: u32 = 1_400_000;
+
+const BUILTINS: &[&str] = &[
+    PROGRAM_ID,
+    "11111111111111111111111111111111",
+    "AddressLookupTab1e1111111111111111111111111",
+    "BPFLoader1111111111111111111111111111111111",
+    "BPFLoader2111111111111111111111111111111111",
+    "BPFLoaderUpgradeab1e11111111111111111111111",
+    "LoaderV411111111111111111111111111111111111",
+    "Config1111111111111111111111111111111111111",
+    "Stake11111111111111111111111111111111111111",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Ix {
@@ -45,14 +59,19 @@ pub fn tx_fee(tx: &BlockTx) -> Option<TxFee> {
     let msg = &tx.transaction.message;
     let mut price = 0;
     let mut limit = None;
+    let mut builtin_ixs = 0;
     let mut other_ixs = 0;
     for ix in &msg.instructions {
         let program = msg.account_keys.get(ix.program_id_index)?.as_str();
         if program == VOTE_PROGRAM {
             return None;
         }
-        if program != PROGRAM_ID {
+        if BUILTINS.contains(&program) {
+            builtin_ixs += 1;
+        } else {
             other_ixs += 1;
+        }
+        if program != PROGRAM_ID {
             continue;
         }
         match decode(&ix.data) {
@@ -61,7 +80,7 @@ pub fn tx_fee(tx: &BlockTx) -> Option<TxFee> {
             _ => {}
         }
     }
-    // no explicit limit -> runtime gives 200k per ix
-    let cu_limit = limit.unwrap_or((other_ixs * DEFAULT_IX_CU).min(MAX_CU));
+    // no explicit limit -> runtime default, 200k per ix (3k for builtins)
+    let cu_limit = limit.unwrap_or((other_ixs * DEFAULT_IX_CU + builtin_ixs * BUILTIN_IX_CU).min(MAX_CU));
     Some(TxFee { cu_price: price, cu_limit })
 }
