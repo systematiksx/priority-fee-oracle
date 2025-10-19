@@ -29,6 +29,10 @@ pub static BLOCKS_SAMPLED: LazyLock<IntCounter> =
 pub static TX_SAMPLES: LazyLock<IntCounter> =
     LazyLock::new(|| register_int_counter!("pfo_tx_samples_total", "non-vote txs pushed into windows").unwrap());
 
+pub static TX_SKIPPED: LazyLock<IntCounterVec> = LazyLock::new(|| {
+    register_int_counter_vec!("pfo_txs_skipped_total", "txs not counted, by reason", &["reason"]).unwrap()
+});
+
 // only the global set goes here, per-set labels would blow up cardinality
 pub static FEE: LazyLock<GaugeVec> = LazyLock::new(|| {
     register_gauge_vec!("pfo_fee_microlamports", "current window percentiles", &["source", "quantile"]).unwrap()

@@ -41,7 +41,7 @@ pub async fn run(cfg: Config, rpc: RpcClient, store: Store) {
         }
         // tip can be a skipped slot, walk back a couple
         for slot in (tip - 2..=tip).rev() {
-            match rpc.get_block(slot).await {
+            match rpc.get_block(slot, cfg.rpc_max_tx_version).await {
                 Ok(block) => {
                     if let Err(e) = process(&store, slot, &block, cfg.include_zero_fees).await {
                         warn!("redis: {e}");
@@ -91,12 +91,18 @@ async fn process(store: &Store, slot: u64, block: &Block, include_zero: bool) ->
     let mut per_set: HashMap<&str, Vec<u64>> = HashMap::new();
     let mut paid = 0;
     for tx in &block.transactions {
+        if !tx.known_version() {
+            metrics::TX_SKIPPED.with_label_values(&["version"]).inc();
+            continue;
+        }
         let Some(fee) = compute_budget::tx_fee(tx) else {
+            metrics::TX_SKIPPED.with_label_values(&["vote"]).inc();
             continue;
         };
         // ~40% of non-vote txs set no price at all (they tip jito instead). counting them drags
         // p50 to 0 which is a useless recommendation
         if fee.cu_price == 0 && !include_zero {
+            metrics::TX_SKIPPED.with_label_values(&["zero_price"]).inc();
             continue;
         }
         global.push(fee.cu_price);

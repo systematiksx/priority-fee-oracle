@@ -112,13 +112,14 @@ impl RpcClient {
         self.call("getRecentPrioritizationFees", json!([accounts])).await
     }
 
-    pub async fn get_block(&self, slot: u64) -> Result<Block, RpcError> {
+    // a tx newer than max_version makes the node fail the whole block (-32015)
+    pub async fn get_block(&self, slot: u64, max_version: u8) -> Result<Block, RpcError> {
         let cfg = json!({
             "encoding": "json",
             "transactionDetails": "full",
             "rewards": false,
             "commitment": "confirmed",
-            "maxSupportedTransactionVersion": 0,
+            "maxSupportedTransactionVersion": max_version,
         });
         self.call("getBlock", json!([slot, cfg])).await
     }
@@ -141,7 +142,6 @@ pub struct Block {
 pub struct BlockTx {
     pub transaction: Tx,
     pub meta: Option<Meta>,
-    #[allow(dead_code)]
     #[serde(default)]
     pub version: Option<Value>,
 }
@@ -186,6 +186,15 @@ pub struct LoadedAddresses {
 }
 
 impl BlockTx {
+    // legacy and v0 are the only message layouts handled here
+    pub fn known_version(&self) -> bool {
+        match &self.version {
+            None => true,
+            Some(Value::String(s)) => s == "legacy",
+            Some(v) => v.as_u64() == Some(0),
+        }
+    }
+
     // static keys: [signed writable | signed ro | unsigned writable | unsigned ro], then
     // v0 lookup table addresses (writable ones first)
     pub fn writable_keys(&self) -> Vec<&str> {
