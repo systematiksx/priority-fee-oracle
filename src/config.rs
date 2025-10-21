@@ -12,6 +12,7 @@ pub struct Config {
     pub poll_interval: Duration,
     pub recent_fees_interval: Duration,
     pub include_zero_fees: bool,
+    pub set_idle_secs: u64,
 }
 
 fn env_or<T: std::str::FromStr>(key: &str, default: T) -> T {
@@ -31,6 +32,7 @@ impl Config {
             poll_interval: Duration::from_millis(env_or("POLL_MS", 2000)),
             recent_fees_interval: Duration::from_millis(env_or("RECENT_FEES_MS", 10_000)),
             include_zero_fees: env_or("INCLUDE_ZERO_FEES", false),
+            set_idle_secs: env_or("SET_IDLE_SECS", 3600),
         }
     }
 }

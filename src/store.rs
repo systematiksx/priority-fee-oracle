@@ -88,7 +88,7 @@ impl Store {
 
     pub async fn register_set(&self, id: &str, accounts: &[String]) -> redis::RedisResult<()> {
         let mut conn = self.conn.clone();
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let now = unix_now();
         redis::pipe()
             .hset("pfo:sets", id, accounts.join(","))
             .ignore()
@@ -98,9 +98,35 @@ impl Store {
             .await
     }
 
+    // drop sets nobody asked about for a while, together with their windows
+    pub async fn gc_sets(&self, idle_secs: u64) -> redis::RedisResult<usize> {
+        let mut conn = self.conn.clone();
+        let stale: Vec<String> = conn.zrangebyscore("pfo:sets:seen", 0, unix_now().saturating_sub(idle_secs)).await?;
+        if stale.is_empty() {
+            return Ok(0);
+        }
+        let mut p = redis::pipe();
+        for id in &stale {
+            p.hdel("pfo:sets", id)
+                .ignore()
+                .zrem("pfo:sets:seen", id)
+                .ignore()
+                .del(format!("pfo:tx:{id}"))
+                .ignore()
+                .del(format!("pfo:rpf:{id}"))
+                .ignore();
+        }
+        p.query_async::<()>(&mut conn).await?;
+        Ok(stale.len())
+    }
+
     pub async fn tracked_sets(&self) -> redis::RedisResult<HashMap<String, Vec<String>>> {
         let mut conn = self.conn.clone();
         let raw: HashMap<String, String> = conn.hgetall("pfo:sets").await?;
         Ok(raw.into_iter().map(|(id, a)| (id, a.split(',').map(String::from).collect())).collect())
     }
+}
+
+fn unix_now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs()
 }

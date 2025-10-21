@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::time::Duration;
 
 use crate::compute_budget;
 use crate::config::Config;
@@ -11,7 +10,7 @@ use crate::store::Store;
 use tracing::{debug, info, warn};
 
 pub async fn run(cfg: Config, rpc: RpcClient, store: Store) {
-    tokio::spawn(poll_recent_fees(cfg.recent_fees_interval, rpc.clone(), store.clone()));
+    tokio::spawn(poll_recent_fees(cfg.clone(), rpc.clone(), store.clone()));
 
     // TODO: slotSubscribe over ws instead of polling getSlot?
     // let (mut ws, _) = tokio_tungstenite::connect_async(&ws_url).await?;
@@ -60,10 +59,17 @@ pub async fn run(cfg: Config, rpc: RpcClient, store: Store) {
 }
 
 // one call per set per tick. fine while there are a handful of sets
-async fn poll_recent_fees(every: Duration, rpc: RpcClient, store: Store) {
-    let mut tick = tokio::time::interval(every);
+// TODO: cap the number of tracked sets, anyone can register a few thousand and each one costs
+// an rpc call every tick
+async fn poll_recent_fees(cfg: Config, rpc: RpcClient, store: Store) {
+    let mut tick = tokio::time::interval(cfg.recent_fees_interval);
     loop {
         tick.tick().await;
+        match store.gc_sets(cfg.set_idle_secs).await {
+            Ok(0) => {}
+            Ok(n) => info!("dropped {n} idle sets"),
+            Err(e) => warn!("gc: {e}"),
+        }
         let mut sets = store.tracked_sets().await.unwrap_or_default();
         metrics::TRACKED_SETS.set(sets.len() as i64);
         sets.insert(GLOBAL.to_string(), vec![]);
