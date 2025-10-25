@@ -20,6 +20,21 @@ pub static RPC_LATENCY: LazyLock<HistogramVec> = LazyLock::new(|| {
     .unwrap()
 });
 
+pub static HTTP_REQUESTS: LazyLock<IntCounterVec> = LazyLock::new(|| {
+    register_int_counter_vec!("pfo_http_requests_total", "api requests by route and status", &["route", "status"])
+        .unwrap()
+});
+
+pub static HTTP_LATENCY: LazyLock<HistogramVec> = LazyLock::new(|| {
+    register_histogram_vec!(
+        "pfo_http_latency_seconds",
+        "api latency",
+        &["route"],
+        vec![0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0]
+    )
+    .unwrap()
+});
+
 pub static LATEST_SLOT: LazyLock<IntGauge> =
     LazyLock::new(|| register_int_gauge!("pfo_latest_slot", "latest confirmed slot seen").unwrap());
 

@@ -1,5 +1,6 @@
-use axum::extract::{Query, State};
+use axum::extract::{MatchedPath, Query, Request, State};
 use axum::http::StatusCode;
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
@@ -15,10 +16,20 @@ pub fn router(oracle: Oracle) -> Router {
         .route("/health", get(health))
         .route("/v1/fees", get(fees))
         .route("/metrics", get(|| async { metrics::render() }))
+        .route_layer(middleware::from_fn(track))
         .layer(TraceLayer::new_for_http())
         // the ts client may run in a browser
         .layer(CorsLayer::permissive())
         .with_state(oracle)
+}
+
+async fn track(req: Request, next: Next) -> Response {
+    let route = req.extensions().get::<MatchedPath>().map(|p| p.as_str().to_owned()).unwrap_or_default();
+    let timer = metrics::HTTP_LATENCY.with_label_values(&[route.as_str()]).start_timer();
+    let res = next.run(req).await;
+    timer.observe_duration();
+    metrics::HTTP_REQUESTS.with_label_values(&[route.as_str(), res.status().as_str()]).inc();
+    res
 }
 
 async fn health() -> &'static str {
