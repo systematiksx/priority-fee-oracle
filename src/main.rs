@@ -22,7 +22,13 @@ async fn main() -> anyhow::Result<()> {
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
         .init();
     let cfg = Config::from_env();
-    info!(?cfg, "starting");
+    info!(
+        rpc = %config::redact(&cfg.rpc_url),
+        redis = %cfg.redis_url,
+        window_slots = cfg.window_slots,
+        sample_every = cfg.sample_every,
+        "starting"
+    );
     let rpc = RpcClient::new(&cfg.rpc_url, cfg.rpc_max_rps);
     let store = Store::connect(&cfg.redis_url, cfg.window_slots).await?;
 

@@ -15,6 +15,14 @@ pub struct Config {
     pub set_idle_secs: u64,
 }
 
+// provider keys live in the query string (?api-key=...), never log that part
+pub fn redact(url: &str) -> String {
+    match url.split_once('?') {
+        Some((base, _)) => format!("{base}?***"),
+        None => url.to_string(),
+    }
+}
+
 fn env_or<T: std::str::FromStr>(key: &str, default: T) -> T {
     std::env::var(key).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
 }

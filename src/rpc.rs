@@ -17,9 +17,16 @@ const MAX_RETRIES: u32 = 4;
 #[derive(Debug, thiserror::Error)]
 pub enum RpcError {
     #[error("http: {0}")]
-    Http(#[from] reqwest::Error),
+    Http(reqwest::Error),
     #[error("rpc {code}: {message}")]
     Rpc { code: i64, message: String },
+}
+
+// reqwest puts the full url in its errors, and the url has the api key in it
+impl From<reqwest::Error> for RpcError {
+    fn from(e: reqwest::Error) -> Self {
+        RpcError::Http(e.without_url())
+    }
 }
 
 impl RpcError {
