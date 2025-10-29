@@ -34,6 +34,11 @@ impl RpcError {
     pub fn is_skipped(&self) -> bool {
         matches!(self, RpcError::Rpc { code: -32007 | -32009, .. })
     }
+
+    // "Block not available for slot", happens right at the confirmed tip
+    pub fn is_not_available(&self) -> bool {
+        matches!(self, RpcError::Rpc { code: -32004, .. })
+    }
 }
 
 #[derive(Deserialize)]

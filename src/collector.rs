@@ -38,8 +38,8 @@ pub async fn run(cfg: Config, rpc: RpcClient, store: Store) {
                 continue;
             }
         }
-        // tip can be a skipped slot, walk back a couple
-        for slot in (tip - 2..=tip).rev() {
+        // tip can be skipped, or confirmed but not servable yet (-32004). walk back a few
+        for slot in (tip.saturating_sub(4)..=tip).rev() {
             match rpc.get_block(slot, cfg.rpc_max_tx_version).await {
                 Ok(block) => {
                     if let Err(e) = process(&store, slot, &block, cfg.include_zero_fees).await {
@@ -49,6 +49,10 @@ pub async fn run(cfg: Config, rpc: RpcClient, store: Store) {
                     break;
                 }
                 Err(e) if e.is_skipped() => continue,
+                Err(e) if e.is_not_available() => {
+                    debug!("getBlock {slot}: not available yet");
+                    continue;
+                }
                 Err(e) => {
                     warn!("getBlock {slot}: {e}");
                     break;
