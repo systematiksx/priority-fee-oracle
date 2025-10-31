@@ -31,6 +31,9 @@ export class FeeOracleError extends Error {
   }
 }
 
+export * from "./computeBudget.js";
+
+// TODO: grpc client for proto/fee_oracle.proto, once the server side exists
 export class FeeOracleClient {
   constructor(private baseUrl = "http://localhost:8080") {}
 
