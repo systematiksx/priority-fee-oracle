@@ -5,6 +5,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use serde::Deserialize;
+use serde_json::{Value, json};
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 
@@ -32,8 +33,13 @@ async fn track(req: Request, next: Next) -> Response {
     res
 }
 
-async fn health() -> &'static str {
-    "ok"
+// 503 if redis is gone, otherwise ok + where the collector is at
+async fn health(State(oracle): State<Oracle>) -> (StatusCode, Json<Value>) {
+    if let Err(e) = oracle.store.ping().await {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"ok": false, "error": e.to_string()})));
+    }
+    let tip = oracle.store.tip().await.ok().flatten();
+    (StatusCode::OK, Json(json!({"ok": true, "tip_slot": tip})))
 }
 
 #[derive(Deserialize)]

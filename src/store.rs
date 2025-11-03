@@ -52,6 +52,11 @@ impl Store {
             .await
     }
 
+    pub async fn ping(&self) -> redis::RedisResult<()> {
+        let mut conn = self.conn.clone();
+        redis::cmd("PING").query_async(&mut conn).await
+    }
+
     pub async fn set_tip(&self, slot: u64) -> redis::RedisResult<()> {
         let mut conn = self.conn.clone();
         conn.set("pfo:tip", slot).await
