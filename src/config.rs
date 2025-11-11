@@ -35,8 +35,10 @@ impl Config {
             rpc_max_tx_version: env_or("RPC_MAX_TX_VERSION", 0),
             redis_url: env_or("REDIS_URL", "redis://127.0.0.1:6379".to_string()),
             listen_addr: env_or("LISTEN_ADDR", "0.0.0.0:8080".to_string()),
-            window_slots: env_or("WINDOW_SLOTS", 150),
-            sample_every: env_or("SAMPLE_EVERY_SLOTS", 10),
+            // getBlock is what eats the rpc credits. every 20th slot over a 300 slot window is
+            // still ~15 blocks per estimate
+            window_slots: env_or("WINDOW_SLOTS", 300),
+            sample_every: env_or("SAMPLE_EVERY_SLOTS", 20),
             poll_interval: Duration::from_millis(env_or("POLL_MS", 2000)),
             recent_fees_interval: Duration::from_millis(env_or("RECENT_FEES_MS", 10_000)),
             include_zero_fees: env_or("INCLUDE_ZERO_FEES", false),

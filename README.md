@@ -31,7 +31,7 @@ curl 'localhost:8080/v1/fees?accounts=JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV
   "max": 10000000,
   "samples": 212,
   "recent_fees": { "p50": 0, "p75": 0, "p90": 0, "max": 22284, "samples": 150 },
-  "window": { "tip_slot": 367120544, "from_slot": 367120394, "blocks": 11 }
+  "window": { "tip_slot": 367120544, "from_slot": 367120244, "blocks": 11 }
 }
 ```
 
@@ -54,8 +54,8 @@ env vars, `.env` is picked up:
 | `RPC_MAX_RPS` | 4 | client side throttle |
 | `REDIS_URL` | `redis://127.0.0.1:6379` | |
 | `LISTEN_ADDR` | `0.0.0.0:8080` | |
-| `WINDOW_SLOTS` | 150 | how far back the window goes |
-| `SAMPLE_EVERY_SLOTS` | 10 | fetch at most one block per N slots |
+| `WINDOW_SLOTS` | 300 | how far back the window goes (~2 min) |
+| `SAMPLE_EVERY_SLOTS` | 20 | fetch at most one block per N slots |
 | `POLL_MS` | 2000 | getSlot poll |
 | `RECENT_FEES_MS` | 10000 | getRecentPrioritizationFees poll, one call per tracked set |
 | `INCLUDE_ZERO_FEES` | false | count txs that set no cu price |
