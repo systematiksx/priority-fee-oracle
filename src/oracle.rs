@@ -45,6 +45,7 @@ pub struct Oracle {
     pub store: Store,
     pub rpc: RpcClient,
     pub window_slots: u64,
+    pub min_samples: usize,
 }
 
 impl Oracle {
@@ -56,7 +57,8 @@ impl Oracle {
         }
 
         let samples = self.store.samples(&set_id).await?;
-        let tx = stats::summarize_samples(&samples);
+        // 2 txs that happened to touch the pool is not a recommendation
+        let tx = stats::summarize_samples(&samples).filter(|s| s.samples >= self.min_samples);
         let mut recent = stats::summarize_samples(&self.store.recent_fees(&set_id).await?);
         if tx.is_none() && recent.is_none() {
             // first time we see this set, the collector hasn't picked it up yet

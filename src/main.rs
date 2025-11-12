@@ -37,7 +37,7 @@ async fn main() -> anyhow::Result<()> {
     // TODO: grpc server for proto/fee_oracle.proto. needs tonic + prost + build.rs codegen,
     // skipping until somebody actually asks for it. REST covers everything for now
 
-    let app = api::router(oracle::Oracle { store, rpc, window_slots: cfg.window_slots });
+    let app = api::router(oracle::Oracle { store, rpc, window_slots: cfg.window_slots, min_samples: cfg.min_samples });
     let listener = tokio::net::TcpListener::bind(&cfg.listen_addr).await?;
     info!("listening on {}", cfg.listen_addr);
     axum::serve(listener, app).await?;

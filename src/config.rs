@@ -13,6 +13,7 @@ pub struct Config {
     pub recent_fees_interval: Duration,
     pub include_zero_fees: bool,
     pub set_idle_secs: u64,
+    pub min_samples: usize,
 }
 
 // provider keys live in the query string (?api-key=...), never log that part
@@ -43,6 +44,7 @@ impl Config {
             recent_fees_interval: Duration::from_millis(env_or("RECENT_FEES_MS", 10_000)),
             include_zero_fees: env_or("INCLUDE_ZERO_FEES", false),
             set_idle_secs: env_or("SET_IDLE_SECS", 3600),
+            min_samples: env_or("MIN_SAMPLES", 10),
         }
     }
 }
