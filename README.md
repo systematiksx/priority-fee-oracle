@@ -16,30 +16,35 @@ cargo run --release
 ```
 
 ```sh
-curl 'localhost:8080/v1/fees?accounts=JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4'
+# raydium SOL-USDC pool
+curl 'localhost:8080/v1/fees?accounts=58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2'
 ```
 
 ```json
 {
-  "set_id": "2e801ee7ed7669c8",
-  "accounts": ["JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4"],
+  "set_id": "b13c24d74aa18df4",
+  "accounts": ["58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2"],
   "unit": "microlamports_per_cu",
   "source": "blocks",
-  "p50": 20000,
+  "p50": 10000,
   "p75": 74884,
   "p90": 300007,
   "max": 10000000,
-  "samples": 212,
-  "recent_fees": { "p50": 0, "p75": 0, "p90": 0, "max": 22284, "samples": 150 },
-  "window": { "tip_slot": 367120544, "from_slot": 367120244, "blocks": 11 }
+  "samples": 41,
+  "recent_fees": { "p50": 10000, "p75": 10000, "p90": 10002, "max": 17514, "samples": 300 },
+  "window": { "tip_slot": 377905120, "from_slot": 377904820, "blocks": 13 }
 }
 ```
 
 Numbers are micro-lamports per CU, i.e. straight into `SetComputeUnitPrice`. No `accounts`
 = global window.
 
+Pass accounts your tx will **write-lock** (pools, vaults, bonding curves, your own token
+accounts). Program ids are always read-only, so `?accounts=<program id>` never matches a
+sampled tx and you just get the recent_fees fallback.
+
 - `GET /v1/fees?accounts=a,b,c` fee estimate (max 16 accounts)
-- `GET /health`
+- `GET /health` 503 when redis is down, otherwise `{"ok": true, "tip_slot": ...}`
 - `GET /metrics` prometheus
 
 Grafana is on http://localhost:3000 (dashboard "priority fee oracle"), prometheus on :9090.
@@ -52,6 +57,7 @@ env vars, `.env` is picked up:
 |---|---|---|
 | `RPC_URL` | `https://api.mainnet-beta.solana.com` | |
 | `RPC_MAX_RPS` | 4 | client side throttle |
+| `RPC_MAX_TX_VERSION` | 0 | `maxSupportedTransactionVersion` for getBlock, newer txs are skipped |
 | `REDIS_URL` | `redis://127.0.0.1:6379` | |
 | `LISTEN_ADDR` | `0.0.0.0:8080` | |
 | `WINDOW_SLOTS` | 300 | how far back the window goes (~2 min) |
@@ -59,6 +65,8 @@ env vars, `.env` is picked up:
 | `POLL_MS` | 2000 | getSlot poll |
 | `RECENT_FEES_MS` | 10000 | getRecentPrioritizationFees poll, one call per tracked set |
 | `INCLUDE_ZERO_FEES` | false | count txs that set no cu price |
+| `MIN_SAMPLES` | 10 | below this the block window is ignored and recent fees are used |
+| `SET_IDLE_SECS` | 3600 | sets nobody asked about for this long are dropped |
 
 ## notes
 
@@ -66,5 +74,6 @@ env vars, `.env` is picked up:
   has seen matching txs the answer comes from getRecentPrioritizationFees (`"source": "recent_fees"`)
 - only every Nth block is fetched, a free tier rpc can't keep up with full blocks every slot
 - txs with no cu price are skipped by default, most of them tip jito instead and they drag p50 to 0
+- the window is per slot range, not per tx count, so quiet accounts end up with few samples
 - grpc: `proto/fee_oracle.proto` is a draft, nothing serves it yet
 - `clients/ts` is a tiny fetch wrapper + cli
